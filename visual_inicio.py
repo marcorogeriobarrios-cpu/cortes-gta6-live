@@ -15,14 +15,46 @@ DESTAQUE_ROSTO = False
 
 _legenda_ass_original = legenda_ass
 
+# 01/12/2026 (Marco: "Sim, aplique"): manchete amarela grande em 2 linhas + complemento branco entre parênteses,
+# na emenda do rosto com o jogo (formato dos cortes em alta).
+ESTILOS_MANCHETE = (
+    "Style: Manchete,Arial Black,70,&H0000D2FF,&H0000D2FF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,8,3,8,"
+    "30,30,0,1\n"
+    "Style: Compl,Arial,48,&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,5,2,8,30,30,0,1")
+
+
+def _linha_manchete(gancho: str, dur: float, w: int, y: int) -> str:
+    texto = " ".join(gancho.split())
+    compl = ""
+    if texto.endswith(")") and " (" in texto:  # desabafo já vem "MANCHETE (COMPLEMENTO)"
+        texto, compl = texto[:-1].rsplit(" (", 1)
+    else:
+        try:
+            import gancho_ia
+            compl = gancho_ia.COMPLEMENTOS.get(texto.upper(), "")
+        except (ImportError, AttributeError):
+            pass
+    texto = _quebra(_limpa(texto.rstrip("…")), 18)
+    extra = f"\\N{{\\rCompl}}({_limpa(compl.strip('()'))})" if compl.strip("() ") else ""
+    pulso = "\\fscx110\\fscy110\\t(0,140,\\fscx116\\fscy116)\\t(140,320,\\fscx100\\fscy100)"
+    return (f"Dialogue: 3,{_t(0)},{_t(dur)},Manchete,,0,0,0,,"
+            f"{{\\q0\\pos({w // 2},{y}){pulso}}}{texto}{extra}")
+
+
 
 def legenda_ass(destino, palavras, ini, dur, credito, w, h, pos_leg, alinh_cred, gancho="", pergunta="",
                 aviso_volta=None, gancho_y=150):
-    p = _legenda_ass_original(destino, palavras, ini, dur, credito, w, h, pos_leg, alinh_cred, gancho, pergunta,
-                              aviso_volta, gancho_y)
+    manchete = gancho if w == 1080 else ""
+    p = _legenda_ass_original(destino, palavras, ini, dur, credito, w, h, pos_leg, alinh_cred,
+                              "" if manchete else gancho, pergunta, aviso_volta, gancho_y)
     if w != 1080:
         return p
     txt = p.read_text(encoding="utf-8-sig")
+    # 01/12/2026 (como os cortes em alta): legenda da fala menor, para a manchete e o rosto aparecerem
+    txt = txt.replace("Style: Leg,Arial Black,78,", "Style: Leg,Arial Black,56,", 1)
+    if manchete:
+        txt = txt.replace("\n[Events]", ESTILOS_MANCHETE + "\n\n[Events]", 1)
+        txt += "\n" + _linha_manchete(manchete, dur, w, gancho_y)
     # gancho: maior e com pulso nos primeiros 3 s (a linha do começo é a que tem o "pop" \t(0,120,...))
     txt = txt.replace("\\fscx85\\fscy85\\t(0,120,\\fscx100\\fscy100)}",
                       # 1º quadro já grande (é o que aparece rolando o feed), depois pulsa
@@ -465,7 +497,8 @@ def short(trecho: Path, ini: float, fim: float, palavras: list[dict], arroba: st
     else:
         sat, off = trecho, 0.0
         baixo = ""
-    alt_cam = int(H * (0.58 if DESTAQUE_ROSTO else 0.40))
+    # 01/12/2026: rosto grande em todos os cortes do Alanzoka (antes só nos desabafos)
+    alt_cam = int(H * (0.58 if DESTAQUE_ROSTO else 0.55 if "alanzoka" in arroba.lower() else 0.40))
     alt_jogo_cam = H - alt_cam
     r = rosto.detectar(trecho, ini, dur, proporcao_cam=1080 / alt_cam)
     gancho_y = 150
@@ -504,14 +537,20 @@ def short(trecho: Path, ini: float, fim: float, palavras: list[dict], arroba: st
                      f"[j1][tapa]overlay={bx0}:{by0}[jogo];")
         else:
             jogo += "[jogo];"
-        gancho_y = alt_cam - 50
+        gancho_y = alt_cam - 70     # manchete na emenda, começando um pouco acima dela
         pos_leg = (540, alt_cam + 330)
         y_aviso = alt_cam + 220
         cy = alt_cam // 2  # o zoom da reação vai no rosto (câmera em cima)
         # onde a legenda original fica no jogo (80-96% da altura da tela), sem cobrir a barra de progresso
         y_leg_jogo = (alt_cam + int(alt_jogo_cam * 0.72), min(H - 16, alt_cam + int(alt_jogo_cam * 0.97)))
+        rz = r  # janela usada só para a câmera; o recorte do jogo continua desviando da janela inteira (r)
+        if DESTAQUE_ROSTO or "alanzoka" in arroba.lower():  # rosto mais fechado: tira o jogo em volta da câmera
+            zw, zh = r["w"] * 0.76, r["h"] * 0.76
+            meio_x, meio_y = r["x"] + r["w"] / 2, r["y"] + r["h"] * 0.45  # o rosto fica a 45% da janela
+            rz = {"x": min(max(0.0, meio_x - zw / 2), 1 - zw), "y": min(max(0.0, meio_y - zh * 0.45), 1 - zh),
+                  "w": zw, "h": zh}
         topo = ("[SRC]split[c][j];"
-                f"[c]crop=w=iw*{r['w']:.4f}:h=ih*{r['h']:.4f}:x=iw*{r['x']:.4f}:y=ih*{r['y']:.4f},"
+                f"[c]crop=w=iw*{rz['w']:.4f}:h=ih*{rz['h']:.4f}:x=iw*{rz['x']:.4f}:y=ih*{rz['y']:.4f},"
                 f"scale=1080:{alt_cam}:force_original_aspect_ratio=increase,crop=1080:{alt_cam},setsar=1[cam];"
                 + jogo + "[cam][jogo]vstack=inputs=2[topo];")
     else:
