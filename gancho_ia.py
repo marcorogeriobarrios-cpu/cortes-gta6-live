@@ -19,11 +19,15 @@ SISTEMA = """Você escreve a capa de cortes (YouTube Shorts) de um canal brasile
 Você recebe a transcrição automática de um corte de live (a fala do streamer, com o tempo em segundos; pode ter
 erros de transcrição) e devolve:
 
-- gancho: o texto que fica na tela o vídeo todo. CAIXA ALTA, no máximo 45 caracteres. Tem que dizer do que se
-  trata o corte, como fazem os canais de corte grandes: o streamer + a situação. Exemplos do formato:
-  "ALANZOKA REAGE AO GTA 6 A 60 FPS", "ALANZOKA É PERSEGUIDO PELA POLÍCIA EM VICE CITY",
-  "ALANZOKA DESCOBRE QUE DÁ PRA RESTAURAR CARRO". Escolha o assunto mais chamativo do trecho: o mais polêmico,
-  o mais novo, o mais surpreendente ou o mais engraçado. Nunca uma frase solta de conversa.
+- gancho: a MANCHETE que fica na tela o vídeo todo, em 2 linhas. CAIXA ALTA, no máximo 38 caracteres. Diz a
+  situação de um jeito que qualquer pessoa entende, mesmo sem conhecer o streamer. Exemplos do formato:
+  "QUANDO A POLÍCIA NÃO DESISTE NO GTA 6", "LUCIA QUANDO NÃO É O ALAN NO CONTROLE",
+  "ALAN DESCOBRE QUE DÁ PRA RESTAURAR CARRO", "PRIMEIRA VEZ DO ALAN EM MIAMI NO GTA 6". Escolha o assunto mais
+  chamativo do trecho: o mais polêmico, o mais novo, o mais surpreendente ou o mais engraçado. Nunca uma frase
+  solta de conversa.
+- complemento: a frase que vai entre parênteses embaixo da manchete, CAIXA ALTA, no máximo 26 caracteres, que
+  completa com a reação ou provoca a curiosidade (ex.: "ELE NÃO ACREDITOU", "OLHA NO QUE DEU", "FIZERAM DE NOVO",
+  "MANDA PRO AMIGO"). Sem os parênteses.
 - titulo: o título do YouTube, no máximo 60 caracteres, em CAIXA ALTA, com o nome do streamer e "GTA 6" quando
   for GTA (27/11/2026: nos números do canal, títulos em caixa alta com o nome dele tiveram ~10x mais views que
   frases soltas). Cria CURIOSIDADE sem entregar o que acontece e NUNCA promete algo que não acontece no trecho
@@ -38,11 +42,14 @@ ESQUEMA = {
     "type": "object",
     "properties": {
         "gancho": {"type": "string"},
+        "complemento": {"type": "string"},
         "titulo": {"type": "string"},
     },
-    "required": ["gancho", "titulo"],
+    "required": ["gancho", "complemento", "titulo"],
     "additionalProperties": False,
 }
+# manchete -> complemento entre parênteses (lido pelo visual_inicio na hora de desenhar a tela)
+COMPLEMENTOS: dict = {}
 
 
 def _transcricao(segs: list[dict], ini: float, fim: float) -> str:
@@ -104,7 +111,12 @@ def _gerar(segs: list[dict], ini: float, fim: float, nome: str, jogo: str) -> tu
         gancho = gancho[:48].rsplit(" ", 1)[0]
     if len(titulo) > 70:
         titulo = titulo[:70].rsplit(" ", 1)[0]
-    print(f"  gancho IA: {gancho} | título: {titulo}", flush=True)
+    compl = " ".join(str(d.get("complemento", "")).replace('"', "").split()).upper().strip(" .()")
+    if len(compl) > 30:
+        compl = compl[:30].rsplit(" ", 1)[0]
+    if compl:
+        COMPLEMENTOS[gancho] = compl
+    print(f"  gancho IA: {gancho} ({compl}) | título: {titulo}", flush=True)
     return gancho, titulo
 
 
