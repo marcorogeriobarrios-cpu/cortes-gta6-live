@@ -125,7 +125,11 @@ momento forte (a reação) e os limites de duração. Escolha onde o corte come�
 - Use os tempos das frases da transcrição (inicio = tempo de começo de uma frase; fim = tempo de fim de uma frase).
 - nota: 0 a 10, quão divertido ou interessante o corte é para quem NÃO conhece o streamer e está rolando o feed
   (risada genuína, susto, situação absurda, opinião forte, desfecho que surpreende = nota alta; conversa à toa,
-  ele só narrando o jogo, reação sem motivo claro, piada interna do chat = nota baixa). Seja exigente."""
+  ele só narrando o jogo, reação sem motivo claro, piada interna do chat = nota baixa). Seja exigente.
+- O PRIMEIRO SEGUNDO decide se a pessoa continua assistindo: escolha como inicio uma frase que já desperta
+  curiosidade ou emoção (pergunta, susto, afirmação forte, ação começando). Nunca comece com cumprimento,
+  leitura de chat, "então...", "deixa eu ver" ou preparação morna. Se não houver como começar forte e ainda
+  entender a situação, dê nota baixa."""
 
 ESQUEMA_JANELA = {
     "type": "object",
