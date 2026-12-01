@@ -258,3 +258,41 @@ if "    fim += 2.5\n" not in _c:
     raise SystemExit("ajustes.py: não achei o respiro do fim no transcricao.py")
 _t.write_text(_c.replace("    fim += 2.5\n", "    fim += 0.8\n", 1), encoding="utf-8")
 print("fim sem respiro longo (0,8 s)")
+
+# 01/12/2026 (Marco: "Sim, 4 por dia"): nos números do canal, dias com 1-4 vídeos têm mediana ~1.540 views
+# (87% passam de 1.000) contra 3 nos dias com 21+. Agora: 4 por dia, só das 21h às 4h59 (21h, 23h, 1h e 3h);
+# a exceção de corte "muito forte" fora do horário sai. A definição abaixo substitui as anteriores.
+_d = Path("diario.py")
+_c = _d.read_text(encoding="utf-8")
+_ancora = 'if __name__ == "__main__":'
+if _ancora not in _c:
+    raise SystemExit("ajustes.py: não achei o fim do diario.py (4 por dia)")
+_regra = """
+# ajustes.py 01/12/2026: 4 por dia, só das 21h às 4h59 (Brasília)
+def _pode_publicar_agora() -> bool:  # noqa: F811
+    agora = dt.datetime.now(BRT)
+    if 5 <= agora.hour < 21:
+        return False
+    try:
+        linhas = lg.LOG.read_text(encoding='utf-8').splitlines()
+    except Exception:
+        linhas = []
+    n = 0
+    for l in linhas:
+        if 'PUBLICADO' not in l:
+            continue
+        try:
+            t = dt.datetime.strptime(f'{agora.year}/' + l[:14], '%Y/%d/%m %H:%M:%S').replace(tzinfo=BRT)
+        except ValueError:
+            continue
+        if t > agora:
+            t = t.replace(year=agora.year - 1)
+        if (agora - t).total_seconds() < 12 * 3600:  # só a noite atual (a janela tem 8 h)
+            n += 1
+    return n < 4
+
+
+"""
+_i = _c.rindex("\n" + _ancora) + 1  # o último: o viral_diario tem a mesma frase dentro de um comentário
+_d.write_text(_c[:_i] + _regra + _c[_i:], encoding="utf-8")
+print("ajustes 01/12: 4 por dia, das 21h às 4h59")
