@@ -207,6 +207,28 @@ _legenda_do_jogo_sem_cache = legenda_do_jogo
 LEGENDA_JOGO_NA_TELA = True  # de volta, mas discreta (caixinha justa, letra menor)
 
 
+def _enxuga(tx: str, maximo: int = 64) -> str:
+    """01/12/2026, Marco: "quando muitos NPCs falam, a fala deles fica enorme". Na tela vai só a fala de UM
+    personagem, nas frases inteiras que cabem em 2 linhas curtas; o resto da conversa fica de fora."""
+    import re as _re
+    tx = " ".join(tx.split())
+    # várias falas lidas juntas ("Lucia: ... Jason: ..." ou "- ... - ..."): fica a primeira
+    outra = _re.search(r"(?<=[.!?…\-–—]) *(?=(?:[-–—] *)?[A-ZÀ-Ý][\wÀ-ÿ'.\-]{1,15}(?: [A-ZÀ-Ý0-9]\w{0,10})?: )", tx)
+    if outra and outra.start() > 8:
+        tx = tx[:outra.start()].rstrip(" -–—")
+    tx = _re.split(r"\s+[-–—]\s+", tx.lstrip("-–— "))[0]
+    if len(tx) <= maximo:
+        return tx
+    junto = ""
+    for frase in _re.findall(r"[^.!?…]+[.!?…]*", tx):
+        if len(junto) + len(frase) > maximo:
+            break
+        junto += frase
+    if len(junto.strip()) >= 12:
+        return junto.strip()
+    return tx[:maximo - 1].rsplit(" ", 1)[0].rstrip(" ,;:") + "…"
+
+
 def _quebra(tx: str, largura: int = 34) -> str:
     """Quebra em no máximo 2 linhas equilibradas (a caixinha fica justa em cada linha)."""
     import re as _re
@@ -375,7 +397,7 @@ def _por_legenda_do_jogo(ass: Path, trecho: Path, ini: float, fim: float, a0: fl
             chave = (_re.findall(r"[a-zà-ÿ]+", nome.group(1).lower()) or ["?"])[0][:6]
             ultimo = de_quem.setdefault(chave, cores[len(de_quem) % len(cores)])
         cor = ultimo or cores[0]
-        tx = f"{{\\1c{cor}}}" + tx
+        tx = f"{{\\1c{cor}}}" + _enxuga(tx)
         partes = []
         if a0 is not None:
             partes.append((max(e0, a0) - a0, min(e1, a0 + ABERTURA) - a0))
@@ -394,6 +416,12 @@ def _por_legenda_do_jogo(ass: Path, trecho: Path, ini: float, fim: float, a0: fl
 def short(trecho: Path, ini: float, fim: float, palavras: list[dict], arroba: str, foco_x: float,
           saida: Path, gancho: str = "", pico: float | None = None, pergunta: str = "") -> Path:
     palavras = _sem_falas_do_jogo(trecho, ini, fim, palavras)
+    try:  # 01/12/2026: a IA corrige as palavras que o Whisper ouviu errado (gancho_ia.py)
+        import gancho_ia
+        if not saida.name.startswith("comp_"):  # compilações podem ter legenda traduzida: não revisar
+            palavras = gancho_ia.revisar_legenda(palavras, ini, fim, arroba.lstrip("@"))
+    except ImportError:
+        pass
     ini = _comeco_forte(palavras, ini, fim, pico)
     dur = fim - ini
     a0 = None
