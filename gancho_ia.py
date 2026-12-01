@@ -120,15 +120,25 @@ momento forte (a reação) e os limites de duração. Escolha onde o corte come�
   tem nada a ver com o momento forte.
 - fim: logo depois que a situação se resolve (a reação termina, a piada fecha, a fuga acaba, ele comenta o que
   aconteceu). Nunca termine no meio de uma frase ou no meio da ação.
-- O momento forte tem que ficar dentro do corte, e a duração tem que respeitar os limites.
-- Use os tempos das frases da transcrição (inicio = tempo de começo de uma frase; fim = tempo de fim de uma frase)."""
+- O momento forte tem que ficar dentro do corte. Prefira cortes curtos (a duração ideal informada), mas NUNCA
+  corte antes do desfecho: se a situação só se resolve depois, vá até o máximo permitido.
+- Use os tempos das frases da transcrição (inicio = tempo de começo de uma frase; fim = tempo de fim de uma frase).
+- nota: 0 a 10, quão divertido ou interessante o corte é para quem NÃO conhece o streamer e está rolando o feed
+  (risada genuína, susto, situação absurda, opinião forte, desfecho que surpreende = nota alta; conversa à toa,
+  ele só narrando o jogo, reação sem motivo claro, piada interna do chat = nota baixa). Seja exigente."""
 
 ESQUEMA_JANELA = {
     "type": "object",
-    "properties": {"inicio": {"type": "number"}, "fim": {"type": "number"}},
-    "required": ["inicio", "fim"],
+    "properties": {"inicio": {"type": "number"}, "fim": {"type": "number"}, "nota": {"type": "number"}},
+    "required": ["inicio", "fim", "nota"],
     "additionalProperties": False,
 }
+# 01/12/2026, Marco: "alguns vídeos cortam na melhor parte e ainda são chatos". Com o limite de 30 s (27/11) a IA
+# era obrigada a cortar antes do desfecho; agora a ideal continua curta, mas pode ir até 45 s quando o desfecho
+# precisa. E o corte com nota de interesse abaixo de 6 é descartado (sai menos corte, mas só os bons).
+MAX_IA = 45.0
+NOTA_MIN_CORTE = 6.0
+DESCARTAR = "descartar"
 
 
 def janela(segs: list[dict], ini: float, fim: float, pico: float, minimo: float, maximo: float):
@@ -148,8 +158,10 @@ def _janela(segs, ini, fim, pico, minimo, maximo):
         return None
     import anthropic
     texto = "\n".join(f"[{s['ini']:6.1f} - {s['fim']:6.1f}] {s['texto'].strip()}" for s in falas)
+    teto = max(maximo, MAX_IA)
     pedido = (f"Momento forte: {pico:.1f} s. Sugestão automática: de {ini:.1f} a {fim:.1f} s.\n"
-              f"Duração: no mínimo {minimo:.0f} s e no máximo {maximo:.0f} s.\n\nTranscrição do trecho:\n{texto}")
+              f"Duração ideal: {minimo:.0f} a {maximo:.0f} s; máximo permitido: {teto:.0f} s (só se o desfecho "
+              f"precisar).\n\nTranscrição do trecho:\n{texto}")
     client = anthropic.Anthropic(max_retries=2, timeout=60.0)
     try:
         r = client.messages.create(
@@ -163,15 +175,83 @@ def _janela(segs, ini, fim, pico, minimo, maximo):
     if r.stop_reason != "end_turn":
         return None
     d = json.loads(next(b.text for b in r.content if b.type == "text"))
+    nota = float(d.get("nota", 10))
+    if nota < NOTA_MIN_CORTE:
+        print(f"  janela IA: corte sem graça (nota {nota:.0f}), descartado", flush=True)
+        return DESCARTAR
     a, b = float(d["inicio"]), float(d["fim"])
     # encaixa nos limites das frases (começo de frase / fim de frase) e confere as regras
     a = min((s["ini"] for s in falas), key=lambda x: abs(x - a))
     b = min((s["fim"] for s in falas), key=lambda x: abs(x - b)) + 0.6  # respiro no fim
-    if not (a <= pico <= b) or not (minimo - 1 <= b - a <= maximo + 1):
+    if not (a <= pico <= b) or not (minimo - 1 <= b - a <= teto + 1):
         print(f"  janela IA fora das regras ({a:.1f}-{b:.1f}), mantendo a automática", flush=True)
         return None
-    print(f"  janela IA: {a:.1f}-{b:.1f} s (automática era {ini:.1f}-{fim:.1f})", flush=True)
+    print(f"  janela IA: {a:.1f}-{b:.1f} s, nota {nota:.0f} (automática era {ini:.1f}-{fim:.1f})", flush=True)
     return a, b
+
+
+# ---------------- REVISÃO DA LEGENDA (01/12/2026) ----------------
+# Marco: "youtubers falam coisas que são entendidas erradas pela legenda". Antes de montar o vídeo, a IA lê a
+# legenda do Whisper e troca só as palavras claramente mal ouvidas (palavra uma a uma, o tempo de cada uma fica).
+SISTEMA_REVISAO = """Você revisa a legenda automática (Whisper) de um corte de live de um streamer brasileiro.
+Cada linha é "número: palavra". Corrija SÓ palavras que o reconhecimento de voz claramente errou: palavra que não
+existe, ou que não faz sentido na frase e soa parecido com a certa (ex.: "calve" -> "salve", "escamado" ->
+"scamado", "espaum" -> "spawn"). Nomes e termos do jogo: Lucia, Jason, Vice City, Leonida, Rockstar, NPC, GTA.
+NÃO mexa em gírias, palavrões, "tá", "pra", "né", "cê", erros de fala do próprio streamer nem pontuação.
+Na dúvida, não troque. Cada troca é uma palavra por uma palavra (pode manter a pontuação colada).
+Devolva só as trocas; lista vazia se estiver tudo certo."""
+
+ESQUEMA_REVISAO = {
+    "type": "object",
+    "properties": {"trocas": {"type": "array", "items": {
+        "type": "object", "properties": {"i": {"type": "integer"}, "nova": {"type": "string"}},
+        "required": ["i", "nova"], "additionalProperties": False}}},
+    "required": ["trocas"],
+    "additionalProperties": False,
+}
+
+
+def revisar_legenda(palavras: list[dict], ini: float, fim: float, quem: str) -> list[dict]:
+    """Devolve as palavras com as mal ouvidas corrigidas (só dentro de [ini, fim]). Nunca levanta erro."""
+    try:
+        return _revisar_legenda(palavras, ini, fim, quem)
+    except Exception as e:
+        print(f"  revisão da legenda falhou: {type(e).__name__}: {str(e)[:150]}", flush=True)
+        return palavras
+
+
+def _revisar_legenda(palavras, ini, fim, quem):
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        return palavras
+    idx = [k for k, p in enumerate(palavras) if p["fim"] > ini and p["ini"] < fim and p.get("p", "").strip()]
+    if len(idx) < 4:
+        return palavras
+    import anthropic
+    linhas = "\n".join(f"{n}: {palavras[k]['p'].strip()}" for n, k in enumerate(idx))
+    client = anthropic.Anthropic(max_retries=2, timeout=60.0)
+    try:
+        r = client.messages.create(
+            model=MODELO, max_tokens=4000, system=SISTEMA_REVISAO,
+            output_config={"effort": ESFORCO, "format": {"type": "json_schema", "schema": ESQUEMA_REVISAO}},
+            messages=[{"role": "user", "content": f"Streamer: {quem}\n\nLegenda:\n{linhas}"}],
+        )
+    except anthropic.APIError as e:
+        print(f"  revisão da legenda: erro da API: {str(e)[:150]}", flush=True)
+        return palavras
+    if r.stop_reason != "end_turn":
+        return palavras
+    trocas = json.loads(next(b.text for b in r.content if b.type == "text"))["trocas"]
+    validas = [t for t in trocas if 0 <= t["i"] < len(idx) and t["nova"].strip() and len(t["nova"].split()) <= 2]
+    if len(validas) > max(3, len(idx) // 4):  # trocou demais: desconfia e deixa como estava
+        print(f"  revisão da legenda: {len(validas)} trocas é demais, ignorei", flush=True)
+        return palavras
+    saida = [dict(p) for p in palavras]
+    for t in validas:
+        k = idx[t["i"]]
+        if saida[k]["p"].strip() != t["nova"].strip():
+            print(f"  legenda: '{saida[k]['p'].strip()}' -> '{t['nova'].strip()}'", flush=True)
+            saida[k]["p"] = t["nova"].strip()
+    return saida
 
 
 def _instalar_janela() -> None:
@@ -187,6 +267,8 @@ def _instalar_janela() -> None:
             return jan
         ini, fim, pico = jan
         melhor = janela(segs, ini, fim, pico, minimo, maximo)
+        if melhor == DESCARTAR:
+            return None  # quem chama pula o candidato (corte sem graça)
         return (melhor[0], melhor[1], pico) if melhor else jan
 
     transcricao.janela_emocao = janela_emocao
