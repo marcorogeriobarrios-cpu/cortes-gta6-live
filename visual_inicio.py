@@ -232,24 +232,61 @@ def _sem_falas_do_jogo(trecho: Path, ini: float, fim: float, palavras: list[dict
     """26/11/2026, Marco: "falas dos personagens aparecem no lugar da do youtuber". O Whisper transcreve TODO
     o áudio; a fala do personagem aparece escrita na legenda do jogo (OCR). Palavra do Whisper que cai no tempo
     de uma legenda do jogo (com folga) e está escrita nela é do personagem -> sai da legenda do streamer."""
+    # 01/12/2026, Marco: "fala da Lucia e do Jason apareceu na legenda do Alan". A comparação palavra a palavra
+    # (exata) deixava passar a fala do personagem escrita um pouco diferente e, ao contrário, tirava "eu", "é"
+    # do streamer só por aparecerem na legenda do jogo. Agora compara FRASE a frase (com grafia aproximada):
+    # a frase do Whisper que cai no tempo de uma legenda do jogo e bate na maior parte com ela sai inteira; frase
+    # em inglês dita enquanto há legenda do jogo também sai (jogo dublado em inglês).
+    import difflib
     import re as _re
     try:
         eventos = legenda_do_jogo(trecho, ini, fim)
     except Exception:
         return palavras
-    if not eventos:
+    if not eventos or not palavras:
         return palavras
+
     def norm(w: str) -> str:
         return _re.sub(r"[^\wà-ÿ]", "", w.lower())
-    evs = [(e0 - 1.0, e1 + 1.0, {norm(w) for w in tx.split() if len(norm(w)) >= 2}) for e0, e1, tx in eventos]
-    fora, saida = 0, []
-    for p in palavras:
-        w = norm(p.get("p", ""))
-        meio = (p["ini"] + p["fim"]) / 2
-        if w and any(a <= meio <= b and w in ws for a, b, ws in evs):
-            fora += 1
-            continue
-        saida.append(p)
+
+    ingles = {"the", "you", "your", "what", "this", "that", "and", "are", "is", "it", "i'm", "im", "we", "they",
+              "he", "she", "my", "me", "no", "yes", "yeah", "okay", "come", "on", "go", "get", "got", "let's", "lets",
+              "fuck", "shit", "man", "hey", "do", "don't", "dont", "not", "with", "for", "of", "to", "in", "all",
+              "just", "right", "now", "here", "there", "baby", "gonna", "wanna", "know", "out", "up", "be", "was"}
+    evs = [(e0 - 1.2, e1 + 1.2, [norm(w) for w in tx.split() if norm(w)]) for e0, e1, tx in eventos]
+
+    def parecida(w: str, lista: list[str]) -> bool:
+        return any(w == x or (len(w) >= 3 and difflib.SequenceMatcher(None, w, x).ratio() >= 0.75) for x in lista)
+
+    # frases: quebra em pausa > 0,45 s ou depois de pontuação final
+    frases, atual = [], []
+    for p in sorted(palavras, key=lambda q: q["ini"]):
+        if atual and (p["ini"] - atual[-1]["fim"] > 0.45 or atual[-1].get("p", "").rstrip()[-1:] in ".!?…"):
+            frases.append(atual)
+            atual = []
+        atual.append(p)
+    if atual:
+        frases.append(atual)
+
+    saida, fora = [], 0
+    for fr in frases:
+        meio = (fr[0]["ini"] + fr[-1]["fim"]) / 2
+        ws = [norm(p.get("p", "")) for p in fr]
+        ws = [w for w in ws if w]
+        sai = False
+        for a, b, sub in evs:
+            if not (a <= meio <= b) or not ws:
+                continue
+            bate = sum(1 for w in ws if parecida(w, sub)) / len(ws)
+            eng = sum(1 for w in ws if w in ingles) / len(ws)
+            if (len(ws) >= 3 and bate >= 0.6) or (len(ws) <= 2 and bate == 1.0 and len("".join(ws)) >= 6) \
+                    or (len(ws) >= 3 and eng >= 0.5):
+                sai = True
+                break
+        if sai:
+            fora += len(fr)
+        else:
+            saida.extend(fr)
     if fora:
         print(f"  legenda: {fora} palavra(s) de personagem tiradas da fala do streamer", flush=True)
     return saida
