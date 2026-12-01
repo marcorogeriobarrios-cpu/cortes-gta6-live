@@ -315,26 +315,35 @@ def _sem_falas_do_jogo(trecho: Path, ini: float, fim: float, palavras: list[dict
 
 
 def _comeco_forte(palavras: list[dict], ini: float, fim: float, pico: float | None) -> float:
-    """27/11/2026 (o que falta para viralizar): quem rola o feed decide em 1-2 s. O corte passa a começar no
-    máximo 1,5 s antes da PRIMEIRA fala forte (risada, grito, palavrão, exclamação) -- a preparação longa sai,
-    o desfecho continua no fim. Se não há fala forte antes do pico, começa até 6 s antes dele. Mínimo de 12 s."""
+    """27/11/2026 (o que falta para viralizar): quem rola o feed decide em 1-2 s. O corte passa a começar logo
+    antes da PRIMEIRA fala forte (risada, grito, palavrão, exclamação) -- a preparação longa sai, o desfecho
+    continua no fim. Mínimo de 12 s.
+    01/12/2026 (prints do Studio: o vídeo com 78% "continuaram assistindo" fez 6,4 mil views, o de 66% parou em
+    mil): começa 0,5 s antes (era 1,5 s), nunca com silêncio no início, e sem fala forte começa 3 s antes do pico.
+    Desabafo (DESTAQUE_ROSTO) é uma história: só perde o silêncio do começo."""
     from . import transcricao as _tr
     forte = getattr(_tr, "_FORTE", None) or getattr(_tr, "_REACAO", None)
     limite = pico if pico is not None else fim
     cands = [p for p in palavras if ini <= p["ini"] <= limite
              and (p.get("p", "").rstrip().endswith("!") or (forte is not None and forte.search(p.get("p", ""))))]
-    if cands:
-        alvo = cands[0]["ini"] - 1.5
+    if DESTAQUE_ROSTO:
+        alvo = ini
+    elif cands:
+        alvo = cands[0]["ini"] - 0.5
     elif pico is not None:
-        alvo = pico - 6.0
+        alvo = pico - 3.0
     else:
-        return ini
+        alvo = ini
     novo = max(ini, alvo)
     if fim - novo < 12:
         novo = max(ini, fim - 12)
     antes = [p["ini"] for p in palavras if ini <= p["ini"] <= novo + 0.05]
     if antes and novo - max(antes) < 0.6:  # não começa no meio de uma palavra
         novo = max(ini, max(antes) - 0.1)
+    # sem silêncio no começo: pula para a primeira fala se ela demora (e o corte continua com 12 s ou mais)
+    depois = [p["ini"] for p in palavras if p["ini"] >= novo - 0.05]
+    if depois and min(depois) - novo > 0.6 and fim - (min(depois) - 0.2) >= 12:
+        novo = min(depois) - 0.2
     if novo > ini + 0.5:
         print(f"  começo forte: corte começa {novo - ini:.1f} s mais tarde", flush=True)
     return novo
