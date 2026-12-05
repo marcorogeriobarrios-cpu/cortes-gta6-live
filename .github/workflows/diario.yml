@@ -41,7 +41,7 @@ jobs:
           tesseract --list-langs
 
       - name: Bibliotecas
-        run: pip install -q -r requirements.txt
+        run: pip install -q -r requirements.txt && pip install -q -U --pre "yt-dlp[default]" && yt-dlp --version
 
       - uses: actions/cache@v4
         with:
