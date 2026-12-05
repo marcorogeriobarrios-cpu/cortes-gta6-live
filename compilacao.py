@@ -350,6 +350,21 @@ def publicar(nome: str, tema: dict, longo: Path, short: Path | None, usados: lis
     return urls
 
 
+_FIM = re.compile(r"(?i)\bcr[ée]ditos\b|\b(zerei|zeramos|zerou|terminei|terminamos|acabei|acabamos)\s+(o\s+)?"
+                  r"(gta|jogo|game)\b|\b(acabou|terminou)\s+o\s+(gta|jogo|game)\b|\b(fim|final)\s+do\s+(gta|jogo)\b|"
+                  r"\bfinal\s+(bom|ruim|verdadeiro|secreto|alternativo)\b|\boutro\s+final\b|\bgta\s*(6|vi)\s+zerado\b")
+_NEGA = re.compile(r"(?i)\b(n[ãa]o|nunca|nem|ainda n[ãa]o)\s+(\w+\s+){0,2}$")
+
+
+def _fim_de_verdade(texto: str) -> bool:
+    """Fala que diz que o GTA 6 acabou (créditos, zerei o jogo, final bom/ruim), sem negação logo antes."""
+    for m in _FIM.finditer(texto):
+        if not _NEGA.search(texto[:m.start()]) and not re.search(r"(?i)red dead|rdr|gta\s*(4|5|iv|v)\b",
+                                                                  texto[m.start():m.end() + 25]):
+            return True
+    return False
+
+
 def main() -> None:
     arg = lambda k, d: sys.argv[sys.argv.index(k) + 1] if k in sys.argv else d  # noqa: E731
     nome, modo, dias = arg("--tema", "niko"), arg("--modo", "publicar"), int(arg("--dias", "10"))
@@ -377,13 +392,15 @@ def main() -> None:
             hits = None
     if hits is None:
         hits = buscar(nome, tema, dias, prazo, so)
+    if nome == "finais":
+        # 05/12/2026: em 28/11 saiu um "ALL ENDINGS" FALSO ("não zerei", "depois que eu zerei o Red Dead"
+        # passaram como fim do jogo). Agora só vale fala que diz que ESTE jogo acabou, sem "não" antes.
+        hits = [h for h in hits if _fim_de_verdade(h["texto"])]
     trechos = escolher(tema, hits)
     log(f"'{nome}': {len(hits)} fala(s) achada(s), {len(trechos)} trecho(s) escolhido(s)")
+    for t in trechos:
+        log(f"  trecho: {t['canal']} {t['url']} {t['ini'] / 60:.1f}-{t['fim'] / 60:.1f} min | {t['texto'][:90]}")
     if modo != "publicar" or not trechos:
-        return
-    if nome == "finais" and not any(re.search(r"(?i)cr[ée]ditos|zer(ei|amos|ou)|final do jogo|acabou o jogo",
-                                              t["texto"]) for t in trechos):
-        log("'finais': ainda não achei o fim do jogo nas lives (ele não zerou?). Tento de novo depois.")
         return
     longo, short, usados = montar(nome, tema, trechos)
     if not longo:

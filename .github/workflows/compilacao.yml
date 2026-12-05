@@ -3,8 +3,6 @@ name: Compilações (finais, Niko, Davy Jones)
 # compilacao.py: busca momentos pela fala nas lives de GTA 6 e monta vídeo longo + short.
 # Todo dia às 12:20 de Brasília tenta os "finais" (só publica quando achar que o Alanzoka zerou, e uma vez só).
 on:
-  schedule:
-    - cron: "20 15 * * *"
   workflow_dispatch:
     inputs:
       tema:
@@ -20,6 +18,11 @@ on:
       dias:
         description: "quantos dias para trás procurar"
         default: "10"
+      forcar:
+        description: "sim = refaz mesmo se essa compilação já foi publicada"
+        type: choice
+        options: ["nao", "sim"]
+        default: "nao"
       canal:
         description: "só este canal (vazio = todos). Rode um por canal para buscar em paralelo."
         default: ""
@@ -74,7 +77,7 @@ jobs:
         env:
           PYTHONIOENCODING: utf-8
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: python -u compilacao.py --tema "${{ inputs.tema || 'finais' }}" --modo "${{ inputs.modo || 'publicar' }}" --dias "${{ inputs.dias || '10' }}" --canal "${{ inputs.canal }}"
+        run: python -u compilacao.py --tema "${{ inputs.tema || 'finais' }}" --modo "${{ inputs.modo || 'publicar' }}" --dias "${{ inputs.dias || '10' }}" --canal "${{ inputs.canal }}" ${{ inputs.forcar == 'sim' && '--forcar' || '' }}
 
       - name: Guardar o que achou/publicou
         if: ${{ always() }}
