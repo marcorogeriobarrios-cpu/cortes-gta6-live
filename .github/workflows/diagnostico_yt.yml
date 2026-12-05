@@ -1,0 +1,37 @@
+name: Diagnóstico YouTube (cookies)
+
+# Só testa se o yt-dlp consegue ler um vídeo do YouTube com os cookies salvos. Não baixa nem publica nada.
+on:
+  workflow_dispatch:
+    inputs:
+      video:
+        default: "QZHDnHESbsw"
+
+permissions:
+  contents: read
+
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q yt-dlp==2026.10.26 yt-dlp-ejs
+      - name: Testes
+        env:
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
+          V: ${{ inputs.video }}
+        run: |
+          printf '%s\n' "$YT_COOKIES" > c.txt
+          echo "linhas no cookies: $(wc -l < c.txt); tem LOGIN_INFO: $(grep -c LOGIN_INFO c.txt); tem SAPISID: $(grep -c SAPISID c.txt)"
+          U="https://www.youtube.com/watch?v=$V"
+          B="--js-runtimes node --remote-components ejs:github --simulate --print %(title)s|%(format_id)s"
+          echo "== 1 com cookies, padrão";       yt-dlp $B --cookies c.txt "$U" 2>&1 | tail -4
+          echo "== 2 com cookies, cliente tv";   yt-dlp $B --cookies c.txt --extractor-args "youtube:player_client=tv" "$U" 2>&1 | tail -4
+          echo "== 3 com cookies, web_safari";   yt-dlp $B --cookies c.txt --extractor-args "youtube:player_client=web_safari" "$U" 2>&1 | tail -4
+          echo "== 4 com cookies, mweb";         yt-dlp $B --cookies c.txt --extractor-args "youtube:player_client=mweb" "$U" 2>&1 | tail -4
+          echo "== 5 sem cookies, padrão";       yt-dlp $B "$U" 2>&1 | tail -4
+          echo "== 6 com cookies, verbose";      yt-dlp -v $B --cookies c.txt "$U" 2>&1 | grep -viE "cookie|sapisid|authorization" | tail -40
+          rm -f c.txt
