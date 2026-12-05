@@ -296,3 +296,24 @@ def _pode_publicar_agora() -> bool:  # noqa: F811
 _i = _c.rindex("\n" + _ancora) + 1  # o último: o viral_diario tem a mesma frase dentro de um comentário
 _d.write_text(_c[:_i] + _regra + _c[_i:], encoding="utf-8")
 print("ajustes 01/12: 4 por dia, das 21h às 4h59")
+
+import re  # noqa: E402
+
+# 05/12/2026: o Marco confirmou que o 3 Continentes e o The Noite liberaram cortes com crédito (ele guarda a
+# autorização). Podcast tem menos grito/risada que live de jogo: régua de reação própria (0.25).
+_y = Path("canais.yaml")
+_c = _y.read_text(encoding="utf-8")
+for _nome in ("The Noite", "3 Continentes"):
+    _m = re.search(rf"(  - nome: {re.escape(_nome)}\n(?:    .*\n)*?)    autorizado: false\n", _c)
+    if not _m:
+        raise SystemExit(f"ajustes.py: não achei {_nome} no canais.yaml")
+    _c = _c.replace(_m.group(0), _m.group(1) + "    autorizado: true\n    reacao_minima: 0.25\n", 1)
+_y.write_text(_c, encoding="utf-8")
+_p = Path("cortes/pipeline.py")
+_c = _p.read_text(encoding="utf-8")
+_velho = '    reacao_min = cfg.get("reacao_minima_fora_do_foco", 0.0)'
+if _velho not in _c:
+    raise SystemExit("ajustes.py: não achei a régua de reação no pipeline.py")
+_p.write_text(_c.replace(_velho, '    reacao_min = canal.get("reacao_minima", cfg.get("reacao_minima_fora_do_foco", 0.0))', 1),
+              encoding="utf-8")
+print("podcasts liberados: The Noite e 3 Continentes (régua de reação 0.25)")

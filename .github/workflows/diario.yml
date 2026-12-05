@@ -55,6 +55,12 @@ jobs:
           PIXABAY_KEY: ${{ secrets.PIXABAY_KEY }}
         run: python preparar_nuvem.py
 
+      - name: Cookies do YouTube (conta secundária; destrava "confirme que não é um robô")
+        env:
+          YT_COOKIES: ${{ secrets.YT_COOKIES }}
+        run: |
+          if [ -n "$YT_COOKIES" ]; then printf '%s\n' "$YT_COOKIES" > dados/cookies.txt; echo "cookies: sim"; else echo "cookies: não"; fi
+
       - name: Plantão diário (6 por dia)
         env:
           PYTHONIOENCODING: utf-8
