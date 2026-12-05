@@ -317,3 +317,12 @@ if _velho not in _c:
 _p.write_text(_c.replace(_velho, '    reacao_min = canal.get("reacao_minima", cfg.get("reacao_minima_fora_do_foco", 0.0))', 1),
               encoding="utf-8")
 print("podcasts liberados: The Noite e 3 Continentes (régua de reação 0.25)")
+
+# 05/12/2026: imagens (memes do Imgflip / fotos do Pixabay escolhidos pela IA) e efeitos sonoros (enfeites.py),
+# no fim do montagem.py, DEPOIS do visual_inicio.py (envolve o short dele).
+_e = Path("enfeites.py")
+if not _e.exists():
+    raise SystemExit("ajustes.py: falta o enfeites.py")
+_m = Path("cortes/montagem.py")
+_m.write_text(_m.read_text(encoding="utf-8") + _e.read_text(encoding="utf-8"), encoding="utf-8")
+print("enfeites aplicados: memes/fotos no meio da fala + whoosh e boom")

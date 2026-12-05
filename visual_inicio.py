@@ -464,6 +464,7 @@ def short(trecho: Path, ini: float, fim: float, palavras: list[dict], arroba: st
     except ImportError:
         pass
     ini = _comeco_forte(palavras, ini, fim, pico)
+    globals()["_ULTIMO_INI"] = ini  # enfeites.py precisa do começo real
     dur = fim - ini
     a0 = None
     # SEM abertura repetida (25/11/2026, Marco: "mostra uma fala nada a ver, depois POUCO ANTES e repete a
