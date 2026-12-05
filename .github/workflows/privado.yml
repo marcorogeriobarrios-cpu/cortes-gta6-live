@@ -1,0 +1,51 @@
+name: Deixar vídeos privados
+
+# Tira do ar (privado, dá para voltar no YouTube Studio) os vídeos passados por id, separados por vírgula.
+on:
+  workflow_dispatch:
+    inputs:
+      ids:
+        description: "ids dos vídeos (ex.: GfT1xLUfMac,o3w4qblDIWM)"
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  privado:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -q google-api-python-client google-auth
+      - name: Deixar privado
+        env:
+          YT_TOKEN: ${{ secrets.YT_TOKEN }}
+          IDS: ${{ inputs.ids }}
+        run: |
+          python - <<'EOF'
+          import json, os, re
+          from google.oauth2.credentials import Credentials
+          from googleapiclient.discovery import build
+          info = json.loads(os.environ["YT_TOKEN"])
+          yt = build("youtube", "v3", credentials=Credentials.from_authorized_user_info(info, info.get("scopes")),
+                     cache_discovery=False)
+          for vid in [x.strip() for x in os.environ["IDS"].split(",") if re.fullmatch(r"[\w-]{11}", x.strip())]:
+              itens = yt.videos().list(part="status", id=vid).execute().get("items", [])
+              if not itens:
+                  print(f"{vid}: não achei")
+                  continue
+              st = itens[0]["status"]
+              novo = {"privacyStatus": "private",
+                      "selfDeclaredMadeForKids": st.get("selfDeclaredMadeForKids", st.get("madeForKids", False))}
+              if "license" in st:
+                  novo["license"] = st["license"]
+              if "embeddable" in st:
+                  novo["embeddable"] = st["embeddable"]
+              if "publicStatsViewable" in st:
+                  novo["publicStatsViewable"] = st["publicStatsViewable"]
+              yt.videos().update(part="status", body={"id": vid, "status": novo}).execute()
+              print(f"{vid}: agora é privado (era {st.get('privacyStatus')})")
+          EOF
